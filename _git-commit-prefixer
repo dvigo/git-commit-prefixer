@@ -1,0 +1,344 @@
+#compdef git-commit-prefixer
+
+# Zsh completion for git-commit-prefixer
+
+_git_commit_prefixer_collect_scopes() {
+  scopes=()
+  local repo_root cfg line val s
+
+  # 1. Read configured SCOPES from per-project .git-commit-prefixer if present
+  repo_root=$(command git rev-parse --show-toplevel 2>/dev/null)
+  cfg="${repo_root}/.git-commit-prefixer"
+  if [[ -n "$repo_root" && -f "$cfg" && -r "$cfg" ]]; then
+    local -a raw_scopes
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line#"${line%%[![:space:]]*}"}"
+      [[ "$line" == SCOPES=* ]] || continue
+      val="${line#SCOPES=}"
+      val="${val#"${val%%[![:space:]]*}"}"
+      val="${val%"${val##*[![:space:]]}"}"
+      if [[ ( "$val" == \"*\" && ${#val} -ge 2 ) || ( "$val" == \'*\' && ${#val} -ge 2 ) ]]; then
+        val="${val:1:-1}"
+      fi
+      raw_scopes=("${(@s:,:)val}")
+      for s in "${raw_scopes[@]}"; do
+        s="${s#"${s%%[![:space:]]*}"}"
+        s="${s%"${s##*[![:space:]]}"}"
+        [[ -n "$s" ]] && (( ${scopes[(Ie)$s]} == 0 )) && scopes+=("$s")
+      done
+    done < "$cfg"
+  fi
+
+  # 2. Extract recent scopes from the last 50 commits in the current repository
+  if [[ -n "$repo_root" ]]; then
+    local subj
+    local -a match mbegin mend
+    while IFS= read -r subj; do
+      if [[ "$subj" =~ '\(([a-zA-Z0-9_./-]+)\)!?:' ]]; then
+        s="${match[1]}"
+        [[ -n "$s" ]] && (( ${scopes[(Ie)$s]} == 0 )) && scopes+=("$s")
+      fi
+    done < <(command git log -n 50 --pretty=%s 2>/dev/null)
+  fi
+}
+
+_git_commit_prefixer_scopes() {
+  local -a scopes=()
+  _git_commit_prefixer_collect_scopes
+
+  if (( ${#scopes} > 0 )); then
+    _describe -t scopes 'commit scope' scopes
+  else
+    _message 'commit scope'
+  fi
+}
+
+_git_commit_prefixer_types() {
+  # Support inline scope completion when user types e.g. `feat(<TAB>`
+  if [[ "$PREFIX" == *'('* && "$PREFIX" != *')'* ]]; then
+    compset -P '*\('
+    local -a scopes=()
+    _git_commit_prefixer_collect_scopes
+    if (( ${#scopes} > 0 )); then
+      compadd -S ')' -q -- "${scopes[@]}"
+    else
+      _message 'commit scope'
+    fi
+    return
+  fi
+
+  local -a type_descs=()
+  local -a seen_types=()
+  local t icon desc
+  local use_icons="${GIT_COMMIT_PREFIXER_USE_ICONS:-true}"
+  local icon_style="${GIT_COMMIT_PREFIXER_ICON_STYLE:-classic}"
+
+  # Read per-project custom types if inside a Git repo
+  local repo_root cfg line key val type_name
+  local -a parts
+  repo_root=$(command git rev-parse --show-toplevel 2>/dev/null)
+  cfg="${repo_root}/.git-commit-prefixer"
+  if [[ -n "$repo_root" && -f "$cfg" && -r "$cfg" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line#"${line%%[![:space:]]*}"}"
+      [[ "$line" == TYPE:*=* ]] || continue
+      key="${line%%=*}"
+      val="${line#*=}"
+      type_name="${key#TYPE:}"
+      parts=("${(@s:|:)val}")
+      if (( ${#parts} >= 5 )); then
+        icon=""
+        if [[ "$use_icons" == true && "$icon_style" != "none" ]]; then
+          [[ "$icon_style" == "classic" ]] && icon="${parts[1]}"
+          [[ "$icon_style" == "minimal" ]] && icon="${parts[2]}"
+        fi
+        desc="${parts[6]:-Project commit type}"
+        if [[ -n "$icon" ]]; then
+          type_descs+=("${type_name}:${icon} ${desc}")
+        else
+          type_descs+=("${type_name}:${desc}")
+        fi
+        seen_types+=("$type_name")
+      fi
+    done < "$cfg"
+  fi
+
+  if (( ${+_GCP_TYPES} )); then
+    for t in "${_GCP_TYPES[@]}"; do
+      (( ${seen_types[(Ie)$t]} > 0 )) && continue
+      icon=""
+      if [[ "$use_icons" == true && "$icon_style" != "none" ]]; then
+        case "$icon_style" in
+          classic) icon="${_GCP_ICONS_CLASSIC[$t]:-}" ;;
+          minimal) icon="${_GCP_ICONS_MINIMAL[$t]:-}" ;;
+        esac
+      fi
+      desc="${_GCP_DESCRIPTIONS[$t]:-Commit type}"
+      if [[ -n "$icon" ]]; then
+        type_descs+=("${t}:${icon} ${desc}")
+      else
+        type_descs+=("${t}:${desc}")
+      fi
+    done
+  else
+    type_descs+=(
+      'feat:A new feature'
+      'fix:A bug fix'
+      'build:Build system or external dependencies'
+      'chore:Maintenance tasks and chores'
+      'ci:CI configuration files and scripts'
+      'docs:Documentation only changes'
+      'style:Code style and formatting changes'
+      'refactor:Code refactoring without behavior change'
+      'perf:Performance improvements'
+      'test:Adding or updating tests'
+      'revert:Revert a previous commit'
+    )
+  fi
+
+  type_descs+=(
+    'config:View or update persistent configuration'
+    'lint:Validate commit messages against active rules'
+    'hook:Install, uninstall, or inspect Git commit hooks'
+    'init:Interactively initialize .git-commit-prefixer in this repo'
+    'changelog:Generate a Markdown changelog from commit history'
+    'doctor:Check plugin health, config syntax, and Git hooks'
+  )
+  _describe -t commit-types 'commit type or subcommand' type_descs
+}
+
+_git_commit_prefixer_config() {
+  local -a subcmds=(
+    'wizard:Run interactive global configuration wizard'
+    'show:Show current configuration'
+    'preset:Apply a preset bundle (brackets, conventional, gitmoji, minimal, labels)'
+    'style:Set prefix style (brackets, labels, conventional)'
+    'theme:Set icon theme (classic, minimal, none)'
+    'icons:Enable or disable icons (true, false)'
+    'format:Set subject format template'
+    'ticket-pattern:Set branch ticket regex (omit to disable)'
+    'ticket-position:Set ticket placement (footer, scope, subject)'
+    'max-length:Set subject length warning threshold'
+    'type-aliases:Enable or disable gfeat, gfix, gdocs... aliases'
+    'reset:Reset configuration to defaults'
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe -t config-commands 'config command' subcmds
+    return
+  fi
+
+  case "${words[2]}" in
+    preset)
+      _values 'preset' \
+        'brackets[Classic emoji + brackets (✨ \[feat\]:)]' \
+        'conventional[Pure Conventional Commits without icons (feat:)]' \
+        'gitmoji[Classic emoji + Conventional Commits (✨ feat:)]' \
+        'minimal[Minimal Unicode + Conventional Commits (✦ feat:)]' \
+        'labels[Classic emoji + human labels (✨ Feature:)]'
+      ;;
+    style)
+      _values 'prefix style' \
+        'brackets[Bracketed prefix, e.g. \[feat\]:]' \
+        'labels[Human label prefix, e.g. Feature:]' \
+        'conventional[Conventional Commits, e.g. feat:]'
+      ;;
+    theme)
+      _values 'icon theme' \
+        'classic[Emoji icons]' \
+        'minimal[Minimal Unicode symbols]' \
+        'none[No icons]'
+      ;;
+    icons)
+      _values 'enable icons' 'true[Enable icons]' 'false[Disable icons]'
+      ;;
+    type-aliases)
+      _values 'per-type aliases' 'true[Enable gfeat, gfix, gdocs...]' 'false[Disable per-type aliases]'
+      ;;
+    ticket-position)
+      _values 'ticket position' \
+        'footer[Append Refs: <ticket> footer]' \
+        'scope[Use ticket as scope when no scope is specified]' \
+        'subject[Append (<ticket>) to subject line]'
+      ;;
+    format)
+      _values 'format template' \
+        '{icon} {prefix} {message}[Icon before prefix (default)]' \
+        '{prefix} {icon} {message}[Prefix before icon]' \
+        '{icon} {prefix} {message} {ticket}[Include ticket placeholder]'
+      ;;
+  esac
+}
+
+_git_commit_prefixer_hook() {
+  local -a subcmds=(
+    'install:Install Git commit hooks in this repository'
+    'uninstall:Remove git-commit-prefixer hooks from this repository'
+    'status:Show installation status of Git hooks'
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe -t hook-commands 'hook command' subcmds
+    return
+  fi
+
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[Show hook help]' \
+    '--type=[Which hook to manage]:hook type:(prepare-commit-msg commit-msg both)' \
+    '(-f --force)'{-f,--force}'[Overwrite existing unmanaged hooks]'
+}
+
+_git_commit_prefixer_lint() {
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[Show lint help]' \
+    '(-f --file)'{-f,--file}'[Read commit message from file]:file:_files' \
+    '--range=[Validate commits in a Git revision range]:revision range:' \
+    '--last=[Validate the last N commits]:count:' \
+    '(-q --quiet)'{-q,--quiet}'[Suppress output]' \
+    '--preset=[Override config with preset]:preset:(brackets conventional gitmoji minimal labels)' \
+    '--style=[Override prefix style]:style:(brackets labels conventional)' \
+    '--theme=[Override icon theme]:theme:(classic minimal none)' \
+    '(--no-icons)--icons[Require icons]' \
+    '(--icons)--no-icons[Disallow icons]' \
+    '--format=[Override subject format]:format:' \
+    '1:commit message:'
+}
+
+_git_commit_prefixer_init() {
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[Show init help]' \
+    '(-f --force)'{-f,--force}'[Overwrite existing .git-commit-prefixer]'
+}
+
+_git_commit_prefixer_changelog() {
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[Show changelog help]' \
+    '--since=[Generate changelog from ref..HEAD]:git ref:' \
+    '--title=[Custom Markdown heading]:title:' \
+    '--include-other[Include non-matching commits under Other Changes]' \
+    '(--no-icons)--icons[Include icons in section headings]' \
+    '(--icons)--no-icons[Omit icons from section headings]' \
+    '1:revision range:'
+}
+
+_git_commit_prefixer_git_args() {
+  if (( $+functions[_git-commit] )); then
+    _git-commit
+  else
+    _normal
+  fi
+}
+
+_git-commit-prefixer() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  case "${words[2]:-}" in
+    config)
+      shift words
+      (( CURRENT-- ))
+      _git_commit_prefixer_config
+      return
+      ;;
+    hook)
+      shift words
+      (( CURRENT-- ))
+      _git_commit_prefixer_hook
+      return
+      ;;
+    lint)
+      shift words
+      (( CURRENT-- ))
+      _git_commit_prefixer_lint
+      return
+      ;;
+    init)
+      shift words
+      (( CURRENT-- ))
+      _git_commit_prefixer_init
+      return
+      ;;
+    changelog)
+      shift words
+      (( CURRENT-- ))
+      _git_commit_prefixer_changelog
+      return
+      ;;
+    doctor)
+      return
+      ;;
+  esac
+
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '(-V --version)'{-V,--version}'[Show version number]' \
+    '(-l --list)'{-l,--list}'[List available commit types with preview]' \
+    '(-i --interactive)'{-i,--interactive}'[Select commit type and message interactively]' \
+    '(-n --dry-run)'{-n,--dry-run}'[Preview commit without executing git commit]' \
+    '--preset=[Apply a preset bundle]:preset:(brackets conventional gitmoji minimal labels)' \
+    '(-s --scope)'{-s,--scope}'[Optional commit scope]:scope:_git_commit_prefixer_scopes' \
+    '(-b --breaking)'{-b,--breaking}'[Mark commit as a breaking change]' \
+    '--breaking-desc=[Add BREAKING CHANGE footer]:description:' \
+    '*--closes=[Add Closes issue footer]:issue reference:' \
+    '*--footer=[Add custom commit footer trailer]:footer:' \
+    '--ticket=[Attach ticket ID]:ticket:' \
+    '--no-ticket[Disable automatic branch ticket detection]' \
+    '(-e --edit)'{-e,--edit}'[Open $EDITOR with prefix prefilled]' \
+    '--style=[Override prefix style]:style:(brackets labels conventional)' \
+    '--theme=[Override icon theme]:theme:(classic minimal none)' \
+    '--format=[Override subject format template]:template:' \
+    '(--no-icons)--icons[Enable icons for this commit]' \
+    '(--icons)--no-icons[Disable icons for this commit]' \
+    '*--body=[Add a commit body paragraph]:body:' \
+    '(-a --all)'{-a,--all}'[Stage all modified and deleted files]' \
+    '--amend[Amend the previous commit]' \
+    '--no-verify[Bypass pre-commit and commit-msg hooks]' \
+    '--signoff[Add Signed-off-by trailer]' \
+    '(-S --gpg-sign)'{-S,--gpg-sign}'[GPG-sign commit]' \
+    '(-v --verbose)'{-v,--verbose}'[Show unified diff in editor]' \
+    '1:commit type:_git_commit_prefixer_types' \
+    '2:commit message:' \
+    '*::git commit arguments:_git_commit_prefixer_git_args'
+}
+
+_git-commit-prefixer "$@"

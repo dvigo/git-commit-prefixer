@@ -1,0 +1,5 @@
+#compdef git-prefix
+
+# Zsh completion entry point for `git prefix <TAB>` and `git-prefix <TAB>`
+autoload -Uz _git-commit-prefixer
+_git-commit-prefixer "$@"

@@ -1,0 +1,33 @@
+# Per-project configuration for git-commit-prefixer.
+# Copy this file to `.git-commit-prefixer` at the root of your Git repository.
+# Parsed safely as KEY=VALUE pairs (never executed as shell code).
+
+# Enable or disable icons: true | false
+USE_ICONS=true
+
+# Prefix style: brackets | labels | conventional
+PREFIX_STYLE=conventional
+
+# Icon theme: classic | minimal | none
+ICON_STYLE=classic
+
+# Subject format template. Placeholders: {icon}, {prefix}, {message}, {ticket}
+FORMAT="{icon} {prefix} {message}"
+
+# Automatic ticket extraction regex from the current branch name (empty = disabled)
+# Jira / Linear example: [A-Z]+-[0-9]+
+# GitHub issue example:  #[0-9]+
+TICKET_PATTERN="[A-Z]+-[0-9]+"
+
+# Where extracted tickets are placed: footer | scope | subject
+TICKET_POSITION=footer
+
+# Recommended maximum subject length (0 disables warning)
+MAX_LENGTH=72
+
+# Comma-separated scopes suggested by Zsh tab completion and interactive mode
+SCOPES="auth,api,ui,cli,docs"
+
+# Optional project-specific commit types:
+# TYPE:<name>=<classic_icon>|<minimal_icon>|<brackets>|<labels>|<conventional>|<description>
+TYPE:wip=🚧|…|[wip]:|WIP:|wip:|Work in progress

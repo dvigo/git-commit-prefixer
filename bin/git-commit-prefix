@@ -1,0 +1,17 @@
+#!/usr/bin/env zsh
+# git-commit-prefix - Git subcommand wrapper (`git commit-prefix ...`)
+# Copyright (C) 2025 David Vigo
+# Licensed under GNU General Public License v3.0
+
+set -euo pipefail
+
+script_dir="${0:A:h}"
+plugin_file="${script_dir:h}/git-commit-prefixer.plugin.zsh"
+
+if [[ ! -r "$plugin_file" ]]; then
+  print -u2 "git-commit-prefix: unable to locate plugin at '$plugin_file'"
+  exit 1
+fi
+
+source "$plugin_file"
+git-commit-prefixer "$@"
